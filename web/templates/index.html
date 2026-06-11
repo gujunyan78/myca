@@ -1,0 +1,197 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>虚拟CA证书管理工具</title>
+    <link rel="stylesheet" href="/static/css/style.css">
+</head>
+<body>
+    <div class="app">
+        <!-- Top Navigation Bar -->
+        <nav class="navbar">
+            <div class="navbar-inner">
+                <div class="navbar-brand">
+                    <span class="brand-icon">&#x1f512;</span>
+                    <span class="brand-text">虚拟CA证书管理工具</span>
+                </div>
+                <div class="navbar-version">v1.0</div>
+            </div>
+        </nav>
+
+        <main class="main-content">
+            <!-- Stats Row -->
+            <div class="stats-row" id="stats-row">
+                <div class="stat-card">
+                    <div class="stat-icon stat-icon-ca">
+                        <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                            <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/>
+                        </svg>
+                    </div>
+                    <div class="stat-body">
+                        <div class="stat-value" id="stat-ca-status">--</div>
+                        <div class="stat-label">CA 根证书</div>
+                    </div>
+                </div>
+                <div class="stat-card">
+                    <div class="stat-icon stat-icon-cert">
+                        <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                            <rect x="3" y="11" width="18" height="11" rx="2" ry="2"/>
+                            <path d="M7 11V7a5 5 0 0 1 10 0v4"/>
+                        </svg>
+                    </div>
+                    <div class="stat-body">
+                        <div class="stat-value" id="stat-cert-count">0</div>
+                        <div class="stat-label">已签发证书</div>
+                    </div>
+                </div>
+                <div class="stat-card">
+                    <div class="stat-icon stat-icon-expiry">
+                        <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                            <circle cx="12" cy="12" r="10"/>
+                            <polyline points="12 6 12 12 16 14"/>
+                        </svg>
+                    </div>
+                    <div class="stat-body">
+                        <div class="stat-value" id="stat-ca-expiry">--</div>
+                        <div class="stat-label">CA 到期时间</div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- CA Management Section -->
+            <section class="panel" id="ca-section">
+                <div class="panel-header">
+                    <div class="panel-header-left">
+                        <span class="panel-icon">&#x1f509;</span>
+                        <h2 class="panel-title">CA 根证书管理</h2>
+                    </div>
+                    <div class="panel-header-right">
+                        <span class="badge" id="ca-badge">未生成</span>
+                    </div>
+                </div>
+                <div class="panel-body">
+                    <div class="ca-detail" id="ca-detail" style="display:none;">
+                        <div class="detail-grid">
+                            <div class="detail-item">
+                                <span class="detail-label">持有者 (Subject)</span>
+                                <span class="detail-value" id="ca-subject">-</span>
+                            </div>
+                            <div class="detail-item">
+                                <span class="detail-label">签发者 (Issuer)</span>
+                                <span class="detail-value" id="ca-issuer">-</span>
+                            </div>
+                            <div class="detail-item">
+                                <span class="detail-label">签发时间</span>
+                                <span class="detail-value" id="ca-issued">-</span>
+                            </div>
+                            <div class="detail-item">
+                                <span class="detail-label">到期时间</span>
+                                <span class="detail-value" id="ca-expires">-</span>
+                            </div>
+                        </div>
+                    </div>
+                    <div class="ca-empty" id="ca-empty">
+                        <div class="empty-icon">&#x1f4ed;</div>
+                        <p class="empty-text">尚未生成 CA 根证书</p>
+                        <p class="empty-hint">生成后即可签发任意域名的 SSL/TLS 证书</p>
+                    </div>
+                    <div class="panel-actions">
+                        <button class="btn btn-primary" id="btn-generate-ca" onclick="generateCA()">
+                            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
+                                <line x1="12" y1="5" x2="12" y2="19"/>
+                                <line x1="5" y1="12" x2="19" y2="12"/>
+                            </svg>
+                            生成 CA 根证书
+                        </button>
+                        <button class="btn btn-outline" id="btn-download-ca" onclick="downloadCA()" style="display:none;">
+                            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
+                                <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/>
+                                <polyline points="7 10 12 15 17 10"/>
+                                <line x1="12" y1="15" x2="12" y2="3"/>
+                            </svg>
+                            下载 CA 公钥证书
+                        </button>
+                    </div>
+                </div>
+            </section>
+
+            <!-- Issue Certificate Section -->
+            <section class="panel" id="issue-section">
+                <div class="panel-header">
+                    <div class="panel-header-left">
+                        <span class="panel-icon">&#x1f4c4;</span>
+                        <h2 class="panel-title">签发域名证书</h2>
+                    </div>
+                </div>
+                <div class="panel-body">
+                    <div class="issue-form">
+                        <div class="input-group">
+                            <input type="text" id="domain-input" class="input-lg"
+                                   placeholder="输入域名，例如 www.example.com 或 *.example.com"
+                                   oninput="validateDomain()" autocomplete="off" />
+                            <button class="btn btn-primary btn-lg" id="btn-issue" onclick="issueCertificate()" disabled>
+                                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
+                                    <polyline points="9 10 4 15 9 20"/>
+                                    <path d="M20 4v7a4 4 0 0 1-4 4H4"/>
+                                </svg>
+                                签发证书
+                            </button>
+                        </div>
+                        <span class="form-hint">支持单域名和泛域名，通配符 * 仅允许在首位且独占一个标签</span>
+                        <span class="error-msg" id="domain-error"></span>
+                    </div>
+                </div>
+            </section>
+
+            <!-- Certificate List Section -->
+            <section class="panel" id="list-section">
+                <div class="panel-header">
+                    <div class="panel-header-left">
+                        <span class="panel-icon">&#x1f4cb;</span>
+                        <h2 class="panel-title">已签发证书列表</h2>
+                    </div>
+                    <div class="panel-header-right">
+                        <span class="count-badge" id="cert-count-badge">0 条记录</span>
+                    </div>
+                </div>
+                <div class="panel-body panel-body-no-padding">
+                    <div class="table-wrap">
+                        <table class="table" id="cert-table">
+                            <thead>
+                                <tr>
+                                    <th class="col-id">ID</th>
+                                    <th class="col-domain">域名</th>
+                                    <th class="col-serial">序列号</th>
+                                    <th class="col-date">签发时间</th>
+                                    <th class="col-date">到期时间</th>
+                                    <th class="col-actions">操作</th>
+                                </tr>
+                            </thead>
+                            <tbody id="cert-tbody">
+                                <tr class="empty-row">
+                                    <td colspan="6">
+                                        <div class="empty-inline">
+                                            <span class="empty-inline-icon">&#x1f4ed;</span>
+                                            <span>暂无已签发的证书</span>
+                                        </div>
+                                    </td>
+                                </tr>
+                            </tbody>
+                        </table>
+                    </div>
+                </div>
+            </section>
+        </main>
+
+        <footer class="footer">
+            <p>仅供内网可信环境使用 &middot; CA 私钥不在网络上传输</p>
+        </footer>
+
+        <!-- Toast -->
+        <div class="toast" id="toast"></div>
+    </div>
+
+    <script src="/static/js/app.js"></script>
+</body>
+</html>
