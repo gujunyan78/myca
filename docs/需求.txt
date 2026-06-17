@@ -1,0 +1,155 @@
+虚拟CA与SSL证书管理工具需求文档
+1. 项目概述
+项目名称：虚拟CA证书管理工具
+开发框架：Golang Gin
+目标：构建一个轻量级Web管理工具，能够在本地生成自签名CA根证书，并基于该CA为任意域名（含泛域名）签发有效期10年的SSL/TLS网站证书。所有证书以PEM格式提供下载，证书信息持久化存储在SQLite数据库中，证书文件保存在本地目录。工具纯内网使用，无需用户认证，界面简洁直观。
+
+2. 功能需求
+2.1 虚拟CA根证书管理
+生成CA根证书：一键生成自签名的CA根证书，算法采用RSA 2048位（或ECDSA P-256，可配置），有效期10年。CA证书的Subject应包含合理的默认信息（CN=Virtual CA, O=Internal, C=CN等），并在界面上允许自定义部分字段（可选）。
+
+保存CA证书与私钥：生成后，CA私钥(ca.key)和证书(ca.crt)存储于项目目录下的 ca/ 文件夹。仅CA公钥证书可下载，CA私钥不可对外提供下载，但后端在签发子证书时需要读取。
+
+下载CA公钥证书：提供按钮下载 ca.crt（PEM格式），便于用户将CA证书导入操作系统或浏览器的受信任根证书颁发机构。
+
+2.2 网站SSL证书签发
+签发子证书：基于已有的CA根证书，为指定域名签发SSL证书。
+
+支持单域名（如 www.example.com）和泛域名（如 *.example.com）。
+
+域名输入校验：仅允许合法域名（字母、数字、连字符、点，支持通配符 * 仅在首位且独占一个标签）。
+
+证书有效期固定为 10年（从签发时刻起3650天）。
+
+密钥算法默认与CA一致（RSA 2048），也可单独配置。
+
+证书扩展属性：需包含 Subject Alternative Name (SAN) 以兼容现代浏览器，并标记为 CA:FALSE。
+
+证书与私钥存储：为每个签发的证书建立独立目录，形如 certs/{id}/，其中 {id} 为数据库记录的唯一标识。目录内存放：
+
+cert.pem：域名证书
+
+key.pem：域名私钥
+
+（可选）fullchain.pem：证书链（域名证书 + CA证书）
+
+记录入库：每次签发将域名、序列号、有效期、证书路径、私钥路径、创建时间等信息写入SQLite数据库。
+
+下载功能：对已签发的证书，提供独立下载按钮：
+
+下载证书（PEM）
+
+下载私钥（PEM）
+
+（可选）下载完整证书链（PEM）
+
+2.3 证书列表与查看
+以表格形式展示所有已签发的域名证书，显示字段：ID、域名、签发时间、到期时间、序列号。
+
+支持对每条记录执行下载证书/私钥操作。
+
+无需编辑或删除功能（如需要可后续扩展，初期可仅查看与下载）。
+
+3. 技术栈
+后端：Go 1.21+，Gin Web框架
+
+数据库：SQLite3（驱动 github.com/mattn/go-sqlite3 或 modernc.org/sqlite）
+
+密码学与证书生成：Go标准库 crypto/x509、crypto/rsa、crypto/rand、encoding/pem
+
+前端：原生HTML + CSS + 少量JavaScript（内嵌于Gin模板或静态文件，保持简洁）
+
+部署：编译为单一可执行文件，本地运行
+
+4. 数据存储设计
+4.1 SQLite数据库
+数据库文件：data.db，位于运行目录。
+表结构：
+
+sql
+CREATE TABLE IF NOT EXISTS certificates (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    domain TEXT NOT NULL,
+    serial_number TEXT UNIQUE NOT NULL,
+    issued_at DATETIME NOT NULL,
+    expires_at DATETIME NOT NULL,
+    cert_path TEXT NOT NULL,
+    key_path TEXT NOT NULL,
+    created_at DATETIME DEFAULT CURRENT_TIMESTAMP
+);
+serial_number：证书序列号，十六进制字符串，保持唯一。
+
+cert_path、key_path：相对或绝对路径，指向 certs/{id}/cert.pem 和 certs/{id}/key.pem。
+
+4.2 文件系统结构
+text
+app/
+├── ca/
+│   ├── ca.key          # CA私钥（不可下载）
+│   └── ca.crt          # CA证书
+├── certs/
+│   ├── 1/
+│   │   ├── cert.pem
+│   │   └── key.pem
+│   ├── 2/
+│   │   └── ...
+├── data.db             # SQLite数据库
+└── web               # 前端模板静态文件（可内嵌）
+5. API接口设计
+Base URL: http://localhost:8080（端口可配置）
+
+方法	路径	描述	请求/响应
+GET	/	主页面（CA状态、证书列表）	HTML
+POST	/api/ca/generate	生成CA根证书（如已存在则报错）	JSON {message, ca_cert_download_url}
+GET	/api/ca/download	下载CA公钥证书	文件流 application/x-pem-file
+GET	/api/ca/status	查询CA是否存在	JSON {exists, subject, expires}
+POST	/api/certificates	签发新证书	JSON body {"domain":"*.example.com"} → 返回新证书信息
+GET	/api/certificates	证书列表	JSON 数组，包含id,domain,serial,issued,expires
+GET	/api/certificates/:id/download	下载指定证书（cert.pem）	文件流
+GET	/api/certificates/:id/key	下载指定私钥（key.pem）	文件流
+备注：
+
+返回的文件Content-Type可设为 application/x-pem-file 或 application/octet-stream，并附加 Content-Disposition: attachment 头。
+
+签发证书时若无CA，返回400错误，提示需先生成CA。
+
+6. 前端页面设计
+单页应用风格，无需路由切换。
+
+布局分为两个区域：
+
+CA根证书管理区：展示CA状态（未生成/已生成，显示Subject、到期日），按钮：“生成CA根证书”（仅未生成时显示）、“下载CA公钥证书”（生成后显示）。
+域名证书签发与列表区：输入框+“签发证书”按钮，下方表格展示已签发证书，每条记录有“下载证书”和“下载私钥”按钮。若CA未生成，输入框和按钮置灰提示。
+样式：使用简洁的现代风格，可嵌入CSS框架如Pico.css或纯手写，保证轻量。
+
+无用户认证，页面可直接访问。
+
+7. 非功能性需求
+安全性：
+
+CA私钥禁止通过API下载，仅保存在服务器文件系统。
+
+网站证书私钥可下载，因主要用于开发测试；若未来需增强安全，可增加可选密码加密私钥或限制下载次数。
+
+运行环境仅限可信内网，不暴露在公网。
+
+易用性：一键操作，即时反馈，无复杂配置。
+
+性能：并发请求极低，无需考虑高并发优化，SQLite连接使用WAL模式即可。
+
+可维护性：代码结构清晰，分层（handler/service/repository），错误处理完善。
+
+8. 开发指导与注意事项
+CA生成后应避免重复生成，检查 ca/ 目录或数据库中是否有CA记录。
+
+证书序列号建议使用随机大整数（如64位）转十六进制，避免碰撞。
+
+SAN扩展必须包含DNS类型条目，CommonName 也需设置，兼容旧版客户端。
+
+所有证书文件使用PEM编码，确保Unix换行。
+
+时区统一使用UTC。
+
+启动时自动创建必要的目录和数据库表（使用 autoMigrate 或初始化脚本）。
+
+日志记录关键操作（生成、签发、下载），便于排查问题。
